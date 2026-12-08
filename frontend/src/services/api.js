@@ -1,14 +1,14 @@
 import axios from 'axios';
+import { localFarmService } from './localFarmEngine';
 
-const BASE_URL = import.meta.env.VITE_API_URL || '/api';
+const CONFIGURED_API_URL = import.meta.env.VITE_API_URL;
 
 const api = axios.create({
-  baseURL: BASE_URL,
-  timeout: 10000,
+  baseURL: CONFIGURED_API_URL || '/api',
+  timeout: 6000,
   headers: { 'Content-Type': 'application/json' },
 });
 
-// Response interceptor for error handling
 api.interceptors.response.use(
   (response) => response.data,
   (error) => {
@@ -20,27 +20,47 @@ api.interceptors.response.use(
   }
 );
 
+async function withFallback(remoteFn, localFn) {
+  if (!CONFIGURED_API_URL) {
+    return localFn();
+  }
+  try {
+    return await remoteFn();
+  } catch {
+    return localFn();
+  }
+}
+
 // ─── Farm API ─────────────────────────────────────────────────────────────────
 export const farmAPI = {
   /** Fetch full farm state (user + all plots) */
-  getFarm: () => api.get('/farm'),
+  getFarm: () => withFallback(() => api.get('/farm'), () => localFarmService.getFarm()),
 
   /** Plant a crop: { plotIndex, cropType } */
   plantCrop: (plotIndex, cropType) =>
-    api.post('/plant', { plotIndex, cropType }),
+    withFallback(
+      () => api.post('/plant', { plotIndex, cropType }),
+      () => localFarmService.plantCrop(plotIndex, cropType)
+    ),
 
   /** Harvest a crop: { plotIndex } */
   harvestCrop: (plotIndex) =>
-    api.post('/harvest', { plotIndex }),
+    withFallback(
+      () => api.post('/harvest', { plotIndex }),
+      () => localFarmService.harvestCrop(plotIndex)
+    ),
 
   /** Refill water to 100% */
-  waterFarm: () => api.post('/water'),
+  waterFarm: () =>
+    withFallback(() => api.post('/water'), () => localFarmService.waterFarm()),
 
   /** Get analytics stats */
-  getStats: () => api.get('/stats'),
+  getStats: () =>
+    withFallback(() => api.get('/stats'), () => localFarmService.getStats()),
 
   /** Get AI advisor recommendations */
-  getAdvisor: () => api.get('/advisor'),
+  getAdvisor: () =>
+    withFallback(() => api.get('/advisor'), () => localFarmService.getAdvisor()),
 };
 
 export default api;
